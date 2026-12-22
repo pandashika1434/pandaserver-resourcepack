@@ -1,0 +1,68 @@
+name: Build resource pack
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "map/**"
+      - "scripts/build_resourcepack.py"
+      - ".github/workflows/build-resourcepack.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-resourcepack
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build zip from map/, archive the previous zip
+        run: |
+          python3 scripts/build_resourcepack.py --source map \
+            --output /tmp/ndschoolmcmap-resourcepack.zip \
+            --sha1-output /tmp/ndschoolmcmap-resourcepack.sha1.txt
+          mkdir -p dist/archive
+          if [ -f dist/ndschoolmcmap-resourcepack.zip ] \
+             && ! cmp -s dist/ndschoolmcmap-resourcepack.zip /tmp/ndschoolmcmap-resourcepack.zip; then
+            old_sha1="$(sha1sum dist/ndschoolmcmap-resourcepack.zip | cut -d' ' -f1)"
+            archive="dist/archive/ndschoolmcmap-resourcepack-${old_sha1:0:8}.zip"
+            if [ ! -f "$archive" ]; then
+              cp dist/ndschoolmcmap-resourcepack.zip "$archive"
+              echo "Archived previous pack as $archive"
+            fi
+          fi
+          cp /tmp/ndschoolmcmap-resourcepack.zip dist/ndschoolmcmap-resourcepack.zip
+          cp /tmp/ndschoolmcmap-resourcepack.sha1.txt dist/ndschoolmcmap-resourcepack.sha1.txt
+
+      - name: Commit generated zip back to the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/
+          if git diff --cached --quiet; then
+            echo "Resource pack unchanged; nothing to commit."
+            exit 0
+          fi
+          git commit -m "Build resource pack from map/"
+          git push
+
+      - name: Show server settings
+        run: |
+          {
+            echo "### Resource pack built"
+            echo ""
+            echo "No-SHA1 mode (no server restart needed for pack updates):"
+            echo ""
+            echo '```properties'
+            echo "resource-pack=https://raw.githubusercontent.com/${{ github.repository }}/main/dist/ndschoolmcmap-resourcepack.zip"
+            echo "resource-pack-sha1="
+            echo '```'
+            echo ""
+            echo "Reference SHA-1 of the current zip: \`$(cat dist/ndschoolmcmap-resourcepack.sha1.txt)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
